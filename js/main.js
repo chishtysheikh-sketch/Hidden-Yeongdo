@@ -6,13 +6,11 @@
    so this one file can be loaded on all six pages.
    1. Mobile menu   2. (removed)   3. Footer year
    4. Accordions (timeline stops + FAQ)   5. Gallery filter   6. Lightbox
-   7. OpenStreetMap   8. Forms: shared validation + sending (Supabase,
-      Formspree as fallback), booking form, "Ask your own question" form   9. Sunset time
+   7. OpenStreetMap   8. Forms: shared validation + simulated sending,
+      booking form, "Ask your own question" form   9. Sunset time
    10. Trip overview tabs   11. Day / night mode
-   12. Copy KakaoTalk ID + floating contact button
+   12. Copy KakaoTalk ID buttons + floating "Contact us" button
    13. Approx. USD prices   14. FAQ search
-   15. Live chat (Tawk.to): opened from the floating contact menu,
-       unread badge, page tag, hidden if Tawk can't load
    ========================================================= */
 
 document.addEventListener("DOMContentLoaded", function () {
@@ -32,7 +30,6 @@ document.addEventListener("DOMContentLoaded", function () {
   setupFloatingContact();
   setupUsdPrices();
   setupFaqSearch();
-  setupTawk();
 });
 
 /* ---------- 1. Mobile menu (☰ button) ---------- */
@@ -181,13 +178,17 @@ function setupMap() {
 }
 
 /* ---------- 8. Forms (booking form + "Ask your own question") ----------
-   Both forms are saved in the Supabase database (js/supabase.js); an Edge
-   Function then emails the admin. If Supabase is not set up yet, the form
-   is sent to Formspree instead (when a Formspree ID is filled in). */
-
-const CONTACT_FALLBACK = 'Please call <a href="tel:+821043294220">010-4329-4220</a>, ' +
-  "send a KakaoTalk message to ID <strong>chishty</strong> or email " +
-  '<a href="mailto:chishtysheikh@gmail.com">chishtysheikh@gmail.com</a>.';
+   How it works:
+   1. createValidator() checks every field in the browser and shows the
+      error under the field.
+   2. submitForm() SIMULATES sending. This site runs on GitHub Pages, which
+      only serves static files (HTML, CSS, JS): there is no server and no
+      database, so the form data is not sent or stored anywhere (as the
+      project brief asks). After a valid form we show a thank-you message
+      and clear the form.
+   3. Visitors who want a real answer use the direct contact options under
+      each form: phone, KakaoTalk or email.
+   4. Messages are written with textContent only (never innerHTML). */
 
 const isEmail = function (v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()); };
 
@@ -226,53 +227,30 @@ function createValidator(form, rules, prefix, fields) {
   return { check: check, checkAll: checkAll };
 }
 
-// Shared sending. Shows the success text only when the database (or Formspree) says ok.
-// opts: { table, row, status, successText(), onSuccess() }
+// Simulated sending (GitHub Pages is static, so nothing is sent anywhere).
+// opts: { status, successText(), onSuccess() }
 function submitForm(form, opts) {
   const button = form.querySelector('button[type="submit"]');
   const label = button.textContent;
   const status = opts.status;
 
-  function finish(ok) {
-    if (ok) {
-      status.classList.remove("is-error");
-      status.textContent = opts.successText();
-      form.reset();
-      if (opts.onSuccess) opts.onSuccess();
-    } else {
-      status.classList.add("is-error");
-      status.innerHTML = "Sorry, your message could not be sent. " + CONTACT_FALLBACK;
-    }
+  function finish() {
+    status.textContent = opts.successText(); // textContent: the visitor's name is shown as plain text
     status.classList.add("show");
+    form.reset();
+    if (opts.onSuccess) opts.onSuccess();
     button.disabled = false;
     button.textContent = label;
   }
 
-  // spam trap filled in (only bots see this field): pretend it worked, send nothing
-  if (form.elements._gotcha && form.elements._gotcha.value) { finish(true); return; }
+  // spam trap filled in (only bots see this field): finish quietly
+  if (form.elements._gotcha && form.elements._gotcha.value) { finish(); return; }
 
+  // short pause so it feels like a real form; no data leaves the browser
   button.disabled = true;
   button.textContent = "Sending…";
-  status.classList.remove("show", "is-error");
-
-  let sending;
-  if (typeof HY_DB !== "undefined" && HY_DB.configured()) {
-    sending = HY_DB.client().then(function (db) {
-      // no .select(): visitors may write a row but never read it back
-      return db.from(opts.table).insert(opts.row);
-    }).then(function (res) {
-      if (res.error) throw res.error;
-    });
-  } else if (form.action.indexOf("{{") === -1 && form.action.indexOf("formspree.io/f/") !== -1) {
-    sending = fetch(form.action, { method: "POST", body: new FormData(form), headers: { Accept: "application/json" } })
-      .then(function (res) { if (!res.ok) throw new Error("Form service error " + res.status); });
-  } else {
-    sending = Promise.reject(new Error("No form service set up"));
-  }
-  sending.then(function () { finish(true); }, function (err) {
-    console.error(err);
-    finish(false);
-  });
+  status.classList.remove("show");
+  setTimeout(finish, 600);
 }
 
 // Booking form (contact.html)
@@ -345,28 +323,14 @@ function setupContactForm() {
   updateEstimate();
 
   form.addEventListener("submit", function (e) {
-    e.preventDefault(); // send with fetch instead of reloading the page
+    e.preventDefault(); // stay on the page (sending is simulated, see part 8)
     if (!validator.checkAll()) return;
     const f = form.elements;
     const name = f.name.value.trim();
     const email = f.email.value.trim();
-    const total = parseInt((estimate.textContent.match(/₩([\d,]+)/) || ["", ""])[1].replace(/,/g, ""), 10);
-    const n = function (field) { return Math.max(0, parseInt(field.value, 10) || 0); };
     submitForm(form, {
-      table: "bookings",
-      row: {
-        name: name, email: email,
-        phone: f.phone.value.trim() || null,
-        kakao_id: f.kakao_id.value.trim() || null,
-        tour: f.package.value,
-        tour_date: f.date.value || null,
-        adults: n(f.adults), students: n(f.students), children: n(f.children),
-        estimated_total: isNaN(total) ? null : total,
-        message: f.message.value.trim() || null,
-        consent: f.consent.checked
-      },
       status: document.getElementById("form-success"),
-      successText: function () { return "Thank you, " + name + "! Your request has been sent. We will reply to " + email + " within 24 hours."; },
+      successText: function () { return "Thank you, " + name + "! Your request is ready. We will reply to " + email + " within 24 hours."; },
       onSuccess: updateEstimate
     });
   });
@@ -388,12 +352,11 @@ function setupQuestionForm() {
     e.preventDefault();
     if (!validator.checkAll()) return;
     const f = form.elements;
+    const name = f.name.value.trim();
     const email = f.email.value.trim();
     submitForm(form, {
-      table: "questions",
-      row: { name: f.name.value.trim(), email: email, question: f.question.value.trim(), consent: f.consent.checked },
       status: document.getElementById("ask-success"),
-      successText: function () { return "Thank you! Your question has been sent. We will answer you at " + email + " within 24 hours."; }
+      successText: function () { return "Thank you, " + name + "! Your question is ready. We will answer you at " + email + " within 24 hours."; }
     });
   });
 }
@@ -485,7 +448,7 @@ function setupTheme() {
   });
 }
 
-/* ---------- 12. Copy KakaoTalk ID + floating contact button ---------- */
+/* ---------- 12. Copy KakaoTalk ID buttons + floating "Contact us" button ---------- */
 function setupCopyButtons() {
   document.addEventListener("click", function (e) {
     const btn = e.target.closest(".copy-btn");
@@ -519,20 +482,19 @@ function setupCopyButtons() {
   }
 }
 
+// Floating "Contact us" button (bottom-right): opens a small menu with
+// call / KakaoTalk / email links. Closes with Escape or a click outside.
 function setupFloatingContact() {
   const btn = document.querySelector(".fab-btn");
   const menu = document.getElementById("fab-menu");
   if (!btn || !menu) return;
-
   const icon = btn.querySelector(".fab-icon");
   function setOpen(open) {
     menu.hidden = !open;
     btn.setAttribute("aria-expanded", open);
-    icon.textContent = open ? "✕" : "💬"; // the unread badge next to the icon stays (js/chat.js)
+    icon.textContent = open ? "✕" : "💬";
   }
   btn.addEventListener("click", function () { setOpen(menu.hidden); });
-  document.addEventListener("hy-fab-close", function () { setOpen(false); }); // sent by js/chat.js
-  // Esc or a click outside closes the menu
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && !menu.hidden) { setOpen(false); btn.focus(); }
   });
@@ -572,100 +534,5 @@ function setupFaqSearch() {
   });
 }
 
-/* ---------- 15. Live chat with Tawk.to ----------
-   Tawk's own round bubble is hidden: the chat opens from "💬 Live chat"
-   at the top of our floating contact menu (part 12). When you reply,
-   the unread count appears as a badge on our 💬 button.
-   You answer chats in the Tawk.to app / dashboard; each chat is tagged
-   with the page the visitor is on (e.g. "Tours page").
-   Only pages with the floating contact menu load Tawk (not admin.html).
-   If Tawk is blocked (e.g. by an ad blocker) or offline, the Live chat
-   option stays hidden and Call / KakaoTalk / Email keep working.
-   Embed URL: https://embed.tawk.to/PROPERTY_ID/WIDGET_ID */
-const TAWK_PROPERTY_ID = "6b07f23e8d60633cf9bf527d";
-const TAWK_WIDGET_ID = "1k8bgkhqj";
-
-function setupTawk() {
-  const option = document.querySelector(".fab-chat");
-  const fabBtn = document.querySelector(".fab-btn");
-  const badge = document.querySelector(".fab-badge");
-  if (!option || !fabBtn || !badge || !TAWK_PROPERTY_ID || !TAWK_WIDGET_ID) return; // option stays hidden
-
-  const LABEL = "Contact us: chat, call or KakaoTalk";
-  const OPENED_KEY = "hy-tawk-opened";
-  let ready = false;
-
-  // Tawk counts its automatic greeting ("Hi! How can we help?") as unread too.
-  // So the badge only appears after the visitor has opened the chat once:
-  // then a new unread message really is your reply.
-  function hasOpened() { try { return localStorage.getItem(OPENED_KEY) === "1"; } catch (e) { return false; } }
-  function markOpened() { try { localStorage.setItem(OPENED_KEY, "1"); } catch (e) { /* private mode */ } }
-
-  // Tawk reads these globals (same as in Tawk's own embed code)
-  window.Tawk_API = window.Tawk_API || {};
-  window.Tawk_LoadStart = new Date();
-  const tawk = window.Tawk_API;
-
-  function setUnread(count) {
-    count = hasOpened() ? parseInt(count, 10) || 0 : 0;
-    badge.hidden = count === 0;
-    badge.textContent = count > 9 ? "9+" : String(count);
-    fabBtn.setAttribute("aria-label", count
-      ? LABEL + " – " + count + " new " + (count === 1 ? "message" : "messages")
-      : LABEL);
-  }
-
-  function failed() {
-    ready = false;
-    option.hidden = true;
-    setUnread(0);
-  }
-
-  // hide Tawk's default bubble before it appears, and again whenever the chat is closed
-  tawk.onBeforeLoad = function () { tawk.hideWidget(); };
-  tawk.onLoad = function () {
-    ready = true;
-    tawk.hideWidget();
-    option.hidden = false;
-    // tell Tawk which page the visitor is on: the active menu item ("Home", "Tours", "FAQ"…)
-    const current = document.querySelector('.nav-links a[aria-current="page"]');
-    const page = (current ? current.textContent : document.title.split("|")[0]).trim();
-    if (page && typeof tawk.addTags === "function") {
-      tawk.addTags([page + " page"], function (error) { if (error) console.warn("Tawk tag:", error); });
-    }
-  };
-  // while the chat window is open, our 💬 button steps aside (Tawk has its own close button there)
-  tawk.onChatMaximized = function () { document.body.classList.add("tawk-open"); };
-  tawk.onChatMinimized = function () {
-    tawk.hideWidget();
-    document.body.classList.remove("tawk-open");
-    fabBtn.focus();
-  };
-  tawk.onChatHidden = function () { document.body.classList.remove("tawk-open"); };
-  tawk.onUnreadCountChanged = setUnread;
-
-  option.addEventListener("click", function () {
-    if (!ready) return;
-    markOpened();
-    document.dispatchEvent(new Event("hy-fab-close")); // close our menu (part 12)
-    document.body.classList.add("tawk-open");
-    tawk.showWidget();
-    tawk.maximize();
-    setUnread(0);
-  });
-
-  // load Tawk after the page itself, so it never slows the site down
-  function load() {
-    const s = document.createElement("script");
-    s.async = true;
-    s.src = "https://embed.tawk.to/" + encodeURIComponent(TAWK_PROPERTY_ID) + "/" + encodeURIComponent(TAWK_WIDGET_ID);
-    s.setAttribute("charset", "UTF-8");   // same as Tawk's official snippet
-    s.setAttribute("crossorigin", "*");
-    s.onerror = failed; // blocked or offline
-    document.body.appendChild(s);
-    // still not ready after 20 s: keep the option hidden (it appears if Tawk loads later)
-    setTimeout(function () { if (!ready) option.hidden = true; }, 20000);
-  }
-  if (document.readyState === "complete") load();
-  else window.addEventListener("load", load);
-}
+/* ---------- 15. (removed) Tawk.to live chat. The site is fully static now;
+   the snippet is kept in a comment in README.md if you want it back. */

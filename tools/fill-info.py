@@ -35,8 +35,6 @@ if have("whatsapp"):
     t["WHATSAPP_DIGITS"] = digits(info["whatsapp"])
 if have("naver_map_url"):
     t["NAVER_MAP_URL"] = esc(info["naver_map_url"])
-if have("formspree_id"):
-    t["FORMSPREE_ID"] = esc(info["formspree_id"].split("/")[-1])
 for key in ("adult", "child", "student"):
     if have("price_" + key):
         n, label = won(info["price_" + key])

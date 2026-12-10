@@ -1,3 +1,4 @@
+# All pages are public (static site, no admin or login pages).
 User-agent: *
 Allow: /
 

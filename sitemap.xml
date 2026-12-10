@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- The six public pages of the static site. Add a line here when you add a page. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://chishtysheikh-sketch.github.io/Hidden-Yeongdo/</loc></url>
   <url><loc>https://chishtysheikh-sketch.github.io/Hidden-Yeongdo/about.html</loc></url>
